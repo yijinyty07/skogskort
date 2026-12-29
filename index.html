@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="uk"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow,noarchive"><meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#fff9ed">
+<title>Skogskort</title>
+<link rel="icon" href="data:,">
+<style id="boot">body{background:#fff8e9;color:#204e3f;display:grid;place-content:center;min-height:90svh;text-align:center;font:17px/1.5 system-ui}h1{letter-spacing:-.05em;margin:0}p{max-width:28em;margin:10px auto}button{background:#215944;color:white;border:0;border-radius:26px;padding:12px 24px;font:inherit;cursor:pointer}</style>
+</head><body>
+<div><h1>Skogskort</h1><p id="info" role="status">Відкриваємо картки…</p><button hidden id="retry" onclick="location.reload()">Спробувати ще раз</button></div>
+<script>
+(async()=>{
+ const info=document.querySelector('#info'),secret=location.hash.slice(1)
+ addEventListener('hashchange',()=>location.reload())
+ if(!/^[a-zA-Z0-9_-]{43}$/.test(secret)){
+ info.textContent='Для доступу до карток відкрийте повне посилання з ключем після знака #.';return
+ }
+ try{
+ const raw=Uint8Array.from(atob(secret.replace(/-/g,'+').replace(/_/g,'/')+'='),c=>c.charCodeAt(0))
+ const key=await crypto.subtle.importKey('raw',raw,'AES-GCM',false,['decrypt'])
+ async function read(name){
+  const res=await fetch('f/'+name,{cache:name==='app'?'no-cache':'default',credentials:'omit'})
+  if(!res.ok)throw Error('offline')
+  const bytes=new Uint8Array(await res.arrayBuffer())
+  return crypto.subtle.decrypt({name:'AES-GCM',additionalData:new TextEncoder().encode(name),iv:bytes.slice(0,12)},key,bytes.slice(12))
+ }
+ const cache=new Map()
+ const asset=(name)=>{
+  if(!cache.has(name)){
+   const mime=name==='font'?'font/ttf':name==='bg'||name.startsWith('i')?'image/webp':'audio/mpeg'
+   cache.set(name,read(name).then(b=>URL.createObjectURL(new Blob([b],{type:mime}))).catch(e=>{cache.delete(name);throw e}))
+  }
+  return cache.get(name)
+ }
+ const app=JSON.parse(new TextDecoder().decode(await read('app')))
+ const [bg,font]=await Promise.all([asset('bg'),asset('font')])
+ document.getElementById('boot').textContent=app.css.replace('LAND_URL',bg).replace('FONT_URL',font)
+ document.body.innerHTML=app.html
+ window.skog={asset,cards:app.cards}
+ const s=document.createElement('script');s.textContent=app.js;document.body.append(s)
+ }catch(e){
+ info.textContent=e.name==='OperationError'?'Ключ не підходить. Перевірте, чи ви скопіювали посилання повністю.':'Не вдалося завантажити картки. Перевірте інтернет і спробуйте ще раз.'
+ document.getElementById('retry').hidden=false
+ }
+})()
+</script></body></html>
